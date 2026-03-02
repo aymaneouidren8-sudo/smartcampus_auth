@@ -1,0 +1,50 @@
+﻿version: '3.8'
+
+services:
+  # 1. La Base de données SQL Server
+  auth-db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: smartcampus_auth_db
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=Admin123!
+    ports:
+      - "1433:1433"
+    volumes:
+      - auth_sql_data:/var/opt/mssql
+    networks:
+      - auth-network
+
+  # 2. Ton API Web ASP.NET Core
+  auth-api:
+    image: ${DOCKER_REGISTRY-}smartcampusauthservice
+    container_name: smartcampus_auth_api
+    build:
+      context: .
+      dockerfile: SmartCampus.AuthService/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+    depends_on:
+      - auth-db
+    networks:
+      - auth-network
+
+# 3. Interface Web pour SQL Server
+  db-explorer:
+    image: dbeaver/cloudbeaver:latest
+    container_name: smartcampus_db_explorer
+    ports:
+      - "8081:8978" # Accès via http://localhost:8081
+    networks:
+      - auth-network
+    depends_on:
+      - auth-db
+
+volumes:
+  auth_sql_data:
+
+networks:
+  auth-network:
+    driver: bridge

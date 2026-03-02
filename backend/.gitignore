@@ -1,0 +1,68 @@
+# =================================================================
+# Visual Studio & .NET Core
+# =================================================================
+## Dossiers de build et de compilation (Ne jamais versionner !)
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+
+## Fichiers de configuration utilisateur locaux
+*.rsuser
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.userprefs
+
+## Dossier de cache Visual Studio
+.vs/
+TestResults/
+
+# =================================================================
+# Fichiers de configuration et Secrets (Sécurité)
+# =================================================================
+# Évite de commiter tes mots de passe de BDD (tu pourras les gérer via des variables d'environnement)
+*.env
+.env
+.env.*
+.secret
+# Décommente la ligne ci-dessous si tu mets des secrets dans ce fichier :
+# appsettings.Development.json
+
+# =================================================================
+# Frontend (React / Node.js) - Pour la suite du projet
+# =================================================================
+node_modules/
+jspm_packages/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.eslintcache
+.parcel-cache/
+out/
+dist/
+
+# =================================================================
+# Système d'exploitation (Windows / macOS)
+# =================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+$RECYCLE.BIN/
+
+# =================================================================
+# Docker & Autres
+# =================================================================
+# Ignore les configurations d'override locales pour ne pas gêner le groupe
+docker-compose.override.yml
+*.log
