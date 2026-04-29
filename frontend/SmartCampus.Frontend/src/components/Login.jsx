@@ -94,6 +94,9 @@ export default function Login() {
               placeholder="••••••••"
             />
           </div>
+          <div className="text-right mt-1">
+            <Link to="/forgot-password" className="text-xs font-semibold text-blue-600 hover:underline">Mot de passe oublié ?</Link>
+          </div>
 
           <button
             type="submit"

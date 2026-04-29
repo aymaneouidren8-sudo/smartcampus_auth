@@ -19,6 +19,7 @@ const authService = {
             const data = response.data;
 
             localStorage.setItem('token', data.token);
+            localStorage.setItem('userId', data.id);
             localStorage.setItem('userEmail', data.email);
             localStorage.setItem('userRoles', JSON.stringify(data.roles));
             if (data.lastLogin) localStorage.setItem('lastLogin', data.lastLogin);
@@ -36,6 +37,25 @@ const authService = {
             return response.data;
         } catch (error) {
             throw new Error("Impossible de récupérer les logs");
+        }
+    },
+
+    forgotPassword: async (email) => {
+        try {
+            const response = await api.post('/auth/forgot-password', { email });
+            return response.data;
+        } catch (error) {
+            throw new Error(error.response?.data?.message || "Erreur lors de la demande");
+        }
+    },
+
+    resetPassword: async (data) => {
+        try {
+            // data contient { email, token, newPassword }
+            const response = await api.post('/auth/reset-password', data);
+            return response.data;
+        } catch (error) {
+            throw new Error(error.response?.data?.message || "Erreur lors de la réinitialisation.");
         }
     },
 

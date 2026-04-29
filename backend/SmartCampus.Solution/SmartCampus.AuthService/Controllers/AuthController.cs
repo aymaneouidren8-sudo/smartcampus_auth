@@ -1,7 +1,10 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using MassTransit;
+using MassTransit.Transports;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using NotificationCenter.DTOs;
 using SmartCampus.AuthService.data;
 using SmartCampus.AuthService.DTOs;
 using SmartCampus.AuthService.Models;
@@ -23,17 +26,21 @@ namespace SmartCampus.AuthService.Controllers
 
         private readonly AuthDbContext _context;
 
+        private readonly IPublishEndpoint _publishEndpoint;
+
         // Injection des dépendances via le constructeur
         public AuthController(
-            UserManager<UserAccount> userManager,
-            RoleManager<IdentityRole> roleManager,
-            IJwtTokenService jwtTokenService,
-            AuthDbContext context)
+                UserManager<UserAccount> userManager,
+                RoleManager<IdentityRole> roleManager,
+                IJwtTokenService jwtTokenService,
+                AuthDbContext context,
+                IPublishEndpoint publishEndpoint)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _jwtTokenService = jwtTokenService;
             _context = context;
+            _publishEndpoint = publishEndpoint;
         }
 
         // POST: /api/auth/register
@@ -82,6 +89,23 @@ namespace SmartCampus.AuthService.Controllers
             // AUDIT : Inscription réussie !
             await LogActionAsync(user.Id, "REGISTER_SUCCESS", $"Nouveau compte créé : {model.Email} Rôle: {model.Role}");
 
+            // =====================================================================
+            // 🔥 NOUVEAU : PUBLICATION DE L'ÉVÉNEMENT SUR RABBITMQ
+            // =====================================================================
+            var notificationEvent = new NotificationEventDTO
+            {
+                MessageName = "account_activated", // Fait le lien avec le switch du Consumer
+                TargetUserId = user.Id,            // Pour la notif écran (SignalR)
+                TargetEmail = user.Email,          // Pour l'email (MailKit)
+                Payload = new Dictionary<string, string>
+            {
+                { "LoginUrl", "http://localhost:5173/login" }
+            }
+            };
+
+            // Envoi asynchrone, l'API n'attend pas que l'email parte pour répondre au client !
+            await _publishEndpoint.Publish(notificationEvent);
+
             // Code 201: Created. On renvoie un petit message de succès au front-end
             return StatusCode(StatusCodes.Status201Created, new { Message = "Compte créé avec succès." });
         }
@@ -121,16 +145,97 @@ namespace SmartCampus.AuthService.Controllers
             // 4. Génération du JWT via notre service
             var token = _jwtTokenService.GenerateToken(user, userRoles);
 
+            // 🔥 ÉVÉNEMENT : INSCRIPTION RÉUSSIE
+            var notificationEvent = new NotificationEventDTO
+            {
+                MessageName = "user_registered", // <-- Nouveau nom d'événement
+                TargetUserId = user.Id,
+                TargetEmail = user.Email,
+                Payload = new Dictionary<string, string>
+                {
+                    { "FirstName", user.FirstName },
+                    { "LastName", user.LastName },
+                    // On peut imaginer un lien de vérification d'email ici dans le futur
+                    { "DashboardUrl", "http://localhost:5173/login" }
+                }
+            };
+
+            await _publishEndpoint.Publish(notificationEvent);
+
             // 5. On retourne le token au format JSON pour que React puisse le stocker (localStorage ou cookie)
             return Ok(new
             {
                 Token = token,
                 Message = "Connexion réussie.",
+                Id = user.Id,
                 // On peut aussi renvoyer l'email et les rôles pour faciliter la vie du front-end
                 Email = user.Email,
                 Roles = userRoles,
                 LastLogin = user.LastLogin
             });
+        }
+
+        [HttpPost("forgot-password")]
+        public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto model)
+        {
+            var user = await _userManager.FindByEmailAsync(model.Email);
+            // Par sécurité, on ne dit jamais si l'email existe ou pas pour éviter le "User Enumeration"
+            if (user == null)
+            {
+                return Ok(new { Message = "Si cet email est associé à un compte, un lien de réinitialisation a été envoyé." });
+            }
+
+            // Génération du token de réinitialisation Identity
+            var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+
+            // Création du lien qui ramènera l'utilisateur sur le Front-End React
+            var resetLink = $"http://localhost:5173/reset-password?email={user.Email}&token={Uri.EscapeDataString(token)}";
+
+            // 🔥 PUBLICATION SUR RABBITMQ
+            var notificationEvent = new NotificationEventDTO
+            {
+                MessageName = "password_reset_requested",
+                TargetUserId = user.Id,
+                TargetEmail = user.Email,
+                Payload = new Dictionary<string, string>
+                {
+                    { "FirstName", user.FirstName },
+                    { "LastName", user.LastName },
+                    { "ResetLink", resetLink }
+                }
+            };
+
+            await _publishEndpoint.Publish(notificationEvent);
+
+            await LogActionAsync(user.Id, "PASSWORD_RESET_REQUEST", $"Demande de réinitialisation pour {user.Email}");
+
+            return Ok(new { Message = "Si cet email est associé à un compte, un lien de réinitialisation a été envoyé." });
+        }
+
+        [HttpPost("reset-password")]
+        public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto model)
+        {
+            var user = await _userManager.FindByEmailAsync(model.Email);
+            if (user == null)
+            {
+                // Message générique pour éviter d'exposer si un email existe ou non
+                return BadRequest(new { Message = "La réinitialisation a échoué." });
+            }
+
+            // ASP.NET Identity vérifie le token cryptographique !
+            var result = await _userManager.ResetPasswordAsync(user, model.Token, model.NewPassword);
+
+            if (!result.Succeeded)
+            {
+                var errors = result.Errors.Select(e => e.Description);
+                await LogActionAsync(user.Id, "PASSWORD_RESET_FAILED", $"Échec de la réinitialisation pour {user.Email}");
+                return BadRequest(new { Message = "La réinitialisation a échoué. Le lien est peut-être expiré.", Errors = errors });
+            }
+
+            // AUDIT
+            await LogActionAsync(user.Id, "PASSWORD_RESET_SUCCESS", $"Le mot de passe de {user.Email} a été réinitialisé.");
+
+            return Ok(new { Message = "Mot de passe réinitialisé avec succès." });
         }
 
         // GET: /api/auth/test-admin

@@ -1,7 +1,9 @@
 ﻿version: '3.8'
 
 services:
-  # 1. La Base de données SQL Server
+  # ==========================================
+  # 1. AUTH SERVICE (Identity + SQL Server)
+  # ==========================================
   auth-db:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: smartcampus_auth_db
@@ -13,38 +15,89 @@ services:
     volumes:
       - auth_sql_data:/var/opt/mssql
     networks:
-      - auth-network
+      - smartcampus-network
 
-  # 2. Ton API Web ASP.NET Core
-  auth-api:
-    image: ${DOCKER_REGISTRY-}smartcampusauthservice
-    container_name: smartcampus_auth_api
-    build:
-      context: .
-      dockerfile: SmartCampus.AuthService/Dockerfile
+  # auth-api:
+  #   image: smartcampusauthservice
+  #   container_name: smartcampus_auth_api
+  #   build:
+  #     context: ../../
+  #     dockerfile: SmartCampus.AuthService/Dockerfile
+  #   ports:
+  #     - "8080:8080"
+  #   environment:
+  #     - ASPNETCORE_ENVIRONMENT=Development
+  #     # On force la connexion à la BDD Docker et à RabbitMQ
+  #     - ConnectionStrings__DefaultConnection=Server=auth-db;Database=SmartCampusAuthDb;User Id=sa;Password=Admin123!;TrustServerCertificate=True;MultipleActiveResultSets=true
+  #     - RabbitMQ__HostName=rabbitmq
+  #   depends_on:
+  #     - auth-db
+  #     - rabbitmq
+  #   networks:
+  #     - smartcampus-network
+
+  # ==========================================
+  # 2. MESSAGE BROKER (L'épine dorsale)
+  # ==========================================
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: smartcampus_rabbitmq
     ports:
-      - "8080:8080"
-    environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-    depends_on:
-      - auth-db
+      - "5672:5672"   # Port de communication AMQP
+      - "15672:15672" # Interface d'administration web (login: guest / guest)
     networks:
-      - auth-network
+      - smartcampus-network
 
-# 3. Interface Web pour SQL Server
+  # ==========================================
+  # 3. NOTIFICATION SERVICE (Temps réel + Postgres)
+  # ==========================================
+  notification-db:
+    image: postgres:15-alpine
+    container_name: smartcampus_notification_db
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=smartcampus_notifications
+    ports:
+      - "5432:5432"
+    networks:
+      - smartcampus-network
+
+  # notification-api:
+  #   image: smartcampusnotificationservice
+  #   container_name: smartcampus_notification_api
+  #   build:
+  #     context: ../../
+  #     dockerfile: notificationcenter/dockerfile
+  #   ports:
+  #     - "8085:8080" accessible via localhost:8085 depuis l'extérieur
+  #   environment:
+  #     - aspnetcore_environment=development
+  #     - connectionstrings__defaultconnection=host=notification-db;database=smartcampus_notifications;username=postgres;password=postgres
+  #     - rabbitmq__hostname=rabbitmq
+  #   depends_on:
+  #     - notification-db
+  #     - rabbitmq
+  #   networks:
+  #     - smartcampus-network
+
+  # ==========================================
+  # 4. OUTILS (Database Explorer)
+  # ==========================================
   db-explorer:
     image: dbeaver/cloudbeaver:latest
     container_name: smartcampus_db_explorer
     ports:
-      - "8081:8978" # Accès via http://localhost:8081
+      - "8081:8978" 
     networks:
-      - auth-network
+      - smartcampus-network
     depends_on:
       - auth-db
+      - notification-db
 
 volumes:
   auth_sql_data:
 
 networks:
-  auth-network:
+  smartcampus-network:
     driver: bridge
